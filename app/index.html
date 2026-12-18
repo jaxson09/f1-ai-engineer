@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Pitwall • Race Engineer</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="logo">
+        <svg viewBox="0 0 48 30">
+          <path fill="currentColor" d="M0 29 11 1h9L9 29zm13 0L24 1h9L22 29zm13 0L37 1h9L35 29z" /></svg
+        >PITWALL
+      </div>
+      <nav></nav>
+      <div class="actions">
+        <button id="connection" title="Connection and demo settings"></button>
+        <button id="sound" title="Toggle engineer voice"></button>
+        <button id="settings" title="Settings" data-icon="settings"></button>
+        <button id="full" title="Full screen (F11)" data-icon="maximize"></button>
+      </div>
+    </header>
+    <section id="session"></section>
+    <main>
+      <section class="panel tower">
+        <div class="heading">
+          <h2><i data-icon="list-ordered"></i>Live timing</h2>
+          <button id="gap"></button>
+        </div>
+        <div id="standings"></div>
+      </section>
+      <section class="panel circuit">
+        <div class="heading">
+          <h2><i data-icon="map"></i>Track map</h2>
+          <div id="legend"><span>S1</span><span>S2</span><span>S3</span></div>
+          <button id="expand" title="Expand track map" data-icon="expand"></button>
+        </div>
+        <div id="mapArea">
+          <canvas id="track"></canvas>
+          <div class="zoom">
+            <button id="zoomIn" title="Zoom in" data-icon="plus"></button
+            ><button id="zoomOut" title="Zoom out" data-icon="minus"></button
+            ><button id="center" title="Reset view" data-icon="locate"></button>
+          </div>
+        </div>
+        <div id="dash"></div>
+      </section>
+      <section class="panel car">
+        <div class="heading">
+          <h2><i data-icon="gauge"></i>Car status</h2>
+          <div id="compound"></div>
+        </div>
+        <div class="vehicle">
+          <img src="car.svg" alt="Open-wheel car from above" />
+          <div id="wheels"></div>
+        </div>
+        <div id="energy"></div>
+      </section>
+      <section class="panel radio">
+        <div class="heading">
+          <h2><i data-icon="radio"></i>Race engineer</h2>
+          <span id="micState"></span><button id="log" title="Radio history" data-icon="history"></button>
+        </div>
+        <div class="transmission">
+          <button id="talk" title="Open microphone for one question (Space)" data-icon="mic"></button>
+          <div>
+            <div id="radioMeta"></div>
+            <div id="reply" role="status"></div>
+          </div>
+        </div>
+        <form id="question">
+          <input
+            id="query"
+            autocomplete="off"
+            placeholder="Ask your engineer..."
+            maxlength="360"
+            aria-label="Ask your engineer"
+          /><button title="Send question" data-icon="send"></button>
+        </form>
+      </section>
+      <section class="panel lap">
+        <div class="heading">
+          <h2><i data-icon="timer"></i>Lap times</h2>
+          <button id="timing" data-icon="arrow-up-right" title="Detailed timing"></button>
+        </div>
+        <div id="splits"></div>
+      </section>
+      <section id="detail" hidden></section>
+    </main>
+    <dialog id="modal">
+      <div class="heading">
+        <h2 id="modalTitle"></h2>
+        <button id="close" data-icon="x" title="Close"></button>
+      </div>
+      <div id="options">
+        <div class="tabs">
+          <button data-tab="connect">Connection</button><button data-tab="voice">Radio & AI</button
+          ><button data-tab="appearance">Display</button>
+        </div>
+        <section id="connect">
+          <label
+            >Data source<select id="mode">
+              <option value="auto">Auto • demo until connected</option>
+              <option value="live">Live only</option>
+              <option value="demo">Demo only</option>
+            </select></label
+          >
+          <div id="network">
+            <h3>F1 25 • Settings → Telemetry</h3>
+            <p>
+              Turn UDP Telemetry on and Broadcast Mode off. Use UDP Format <b>2025</b> at 20 or 60 Hz. On the
+              gaming PC, set the destination to this computer’s LAN address. Use 127.0.0.1 for one PC.
+            </p>
+            <div id="ips"></div>
+            <label>UDP port<input type="number" min="1024" max="65535" id="port" /></label>
+            <label
+              >Accept only from<input id="filter" maxlength="15" placeholder="Any gaming PC IPv4"
+            /></label>
+            <label
+              >Mirror to second PC<input id="mirror" maxlength="15" placeholder="Off • optional LAN IPv4"
+            /></label>
+            <p>
+              Headset on the gaming PC? Run Pitwall there too. Set F1 25 to 127.0.0.1 and enter the second
+              PC’s IP above only on the gaming PC. This forwards local game packets, including driver names,
+              on the same port. Audio stays here.
+            </p>
+            <button class="primary" id="apply">Apply connection</button>
+            <p id="diagnostics"></p>
+          </div>
+          <div id="simulation">
+            <h3>Simulated session</h3>
+            <p>Illustrative values for exploring the panels. Changing circuit changes the layout only.</p>
+            <label>Track<select id="demoTrack"></select></label
+            ><label
+              >Session<select id="demoType">
+                <option value="15">Race</option>
+                <option value="6">Qualifying</option>
+                <option value="1">Practice</option>
+              </select></label
+            >
+          </div>
+        </section>
+        <section id="voice" hidden>
+          <label>Engineer voice<select id="voiceName"></select></label>
+          <label>Speech rate<input type="range" id="rate" min="-5" max="5" /></label>
+          <label>Volume<input type="range" id="volume" min="0" max="100" /></label>
+          <button id="test" class="primary">Test voice</button>
+          <label>Wake phrase “Hey engineer”<input type="checkbox" id="wake" /></label>
+          <p id="voiceWarning" role="alert"></p>
+          <p>
+            Uses the default Windows microphone on this PC. Say “Hey engineer”, pause for the listening
+            indicator, then ask your question. Requires English Windows speech recognition.
+          </p>
+          <label>Wheel radio button<select id="action"></select></label>
+          <p>
+            In F1 25, edit the wheel’s control scheme and bind the matching UDP Action to your button. Tap
+            once to ask one question. Space also works when Pitwall has focus.
+          </p>
+          <label>Automatic race calls<input type="checkbox" id="calls" /></label>
+          <h3>Local AI • Qwen 2.5 1.5B</h3>
+          <p>
+            Core telemetry answers always work offline. Free-form questions can use an optional local model.
+            Its advice can be wrong. It has no web access.
+          </p>
+          <label id="enableAI">Use local AI<input type="checkbox" id="ai" /></label>
+          <button id="install" class="primary">Download model & runtime • 1.15 GB</button>
+          <p id="aiState"></p>
+        </section>
+        <section id="appearance" hidden>
+          <label>Accent colour<input type="color" id="accent" /></label>
+          <label
+            >Speed units<select id="units">
+              <option value="km/h">km/h</option>
+              <option value="mph">mph</option>
+            </select></label
+          >
+          <label
+            >Map markers<select id="markers">
+              <option value="position">Position</option>
+              <option value="driver">Driver code</option>
+              <option value="focus">Player only</option>
+            </select></label
+          >
+          <label>Map rotation<input type="range" id="angle" min="-180" max="180" step="5" /></label>
+          <label>Timing tower on right<input type="checkbox" id="reverse" /></label>
+          <label>Show surface temperatures<input type="checkbox" id="surface" /></label>
+          <label
+            >Driver names<select id="names">
+              <option value="short">Three letters</option>
+              <option value="long">Full name</option>
+            </select></label
+          >
+          <button class="primary" id="reset">Reset display</button>
+        </section>
+      </div>
+      <div id="archive" hidden></div>
+    </dialog>
+    <div id="toast" hidden></div>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>
