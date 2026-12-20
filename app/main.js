@@ -1,5 +1,5 @@
 import { wheelControls } from './wheels.js'
-import { spoken } from './radio.js'
+import { spoken, radioCall, clipFor } from './radio.js'
 import { roster, teams } from './teams.js'
 import { research, reference } from './research.js'
 import maps from './maps.js'
@@ -40,6 +40,7 @@ const p = {
   rate: 0,
   voiceName: '',
   sound: true,
+  recordings: true,
   calls: true,
   demoTrack: 7,
   demoType: 15,
@@ -73,6 +74,7 @@ let audio = 'off',
   lastButton = 0,
   voiceError = ''
 let memory = {},
+  clips = [],
   lastReply = '',
   neural = false,
   aiTimer,
@@ -157,15 +159,17 @@ function idle() {
   clearTimeout(questionTimeout)
   setAudio(p.wake && !speaking ? 'wake' : 'off')
 }
-function speak(text, force = false) {
+function speak(text, force = false, preview = '') {
   if (!host || (!p.sound && !force)) return
   speaking = true
   idle()
+  const key = clipFor(text)
   send('say', {
     voice: p.voiceName,
     volume: String(p.volume),
     rate: String(p.rate),
-    text: spoken(text),
+    text: spoken(p.voiceName.startsWith('pocket-') ? radioCall(text) : text),
+    clip: preview || (p.recordings && clips.includes(key) ? key : ''),
   })
 }
 function talk() {
@@ -439,6 +443,11 @@ function sync() {
   $('network').hidden = p.mode === 'demo'
   $('simulation').hidden = p.mode === 'live'
   $('enableAI').hidden = !ai
+  $('voiceSource').textContent = p.voiceName.startsWith('pocket-')
+    ? 'Pocket TTS · Generated offline using a recorded voice preset'
+    : p.voiceName.startsWith('kokoro-')
+      ? 'Kokoro · Earlier offline voice pack'
+      : 'Windows speech · Select Charles for a softer delivery'
   $('install').hidden = ai
   html('sound', icon(p.sound ? 'volume-2' : 'volume-x'))
 }
@@ -497,7 +506,7 @@ function init() {
           $('voiceWarning').textContent = ''
           idle()
         }
-        if (key === 'voiceName') speak('Radio check. Loud and clear.', true)
+        if (key === 'voiceName') $('test').click()
       }
     })
   $('apply').onclick = () => {
@@ -548,7 +557,20 @@ function init() {
   $('chassis').onclick = () => $('expandCar').click()
   $('expand').onclick = () => $('expand').closest('.circuit').classList.toggle('expanded')
   $('test').onclick = () =>
-    speak('Okay. Gap ahead, 1.3 seconds. Two tenths quicker last lap. Keep it tidy on the exits.', true)
+    speak("Okay, we're 1.3 behind Leclerc. You're two tenths quicker, so keep doing what you're doing.", true)
+  function showClip() {
+    const ready = clips.includes($('clipChoice').value)
+    $('playClip').disabled = !ready
+    $('importClip').textContent = ready ? 'Replace WAV' : 'Choose WAV'
+    $('clipState').textContent = ready ? 'Recording saved on this PC.' : 'No recording for this call.'
+  }
+  $('clipChoice').onchange = showClip
+  $('importClip').onclick = () => {
+    if (!host) return notice('Open Pitwall.exe to use recordings.')
+    send('chooseClip', { value: $('clipChoice').value })
+  }
+  $('playClip').onclick = () => speak('Radio check.', true, $('clipChoice').value)
+  showClip()
   $('openWheel').onclick = () => settings('bindings')
   $('neuralInstall').onclick = () => {
     if (!host) {
@@ -572,8 +594,8 @@ function init() {
       }
     }
     $('neuralInstall').hidden = true
-    $('neuralState').textContent = 'Neural voices installed · generated offline on this PC'
-    if (choose || !p.neuralPreference) {
+    $('neuralState').textContent = 'Kokoro voices installed · generated offline on this PC'
+    if (choose || (!p.neuralPreference && !p.naturalVoice)) {
       p.voiceName = 'kokoro-26'
       p.neuralPreference = true
       save()
@@ -653,6 +675,17 @@ function init() {
   host?.addEventListener('message', ({ data: m }) => {
     wheelEvent(m)
     switch (m.kind) {
+      case 'clips':
+        clips = m.clips
+        showClip()
+        break
+      case 'clipError':
+        $('clipState').textContent = m.message
+        break
+      case 'audioIssue':
+        $('voiceSource').textContent = m.message
+        notice(m.message)
+        break
       case 'voiceInstalled':
         enableVoices(true)
         break
@@ -671,11 +704,27 @@ function init() {
         break
       case 'info':
         ai = m.ai
+        clips = m.clips || []
+        showClip()
         $('ips').textContent = m.ips.join('  ·  ') || '127.0.0.1'
+        if (m.pocket) {
+          for (const [name, description] of [
+            ['charles', 'Charles · UK · calm'],
+            ['mary', 'Mary · soft'],
+            ['alba', 'Alba · conversational'],
+          ])
+            $('voiceName').add(new Option(description, 'pocket-' + name))
+          if (!p.naturalVoice) {
+            p.naturalVoice = true
+            p.voiceName = 'pocket-charles'
+            p.rate = 0
+            save()
+          }
+        }
         for (const v of m.voices) $('voiceName').add(new Option(v, v))
         if (m.neural) enableVoices(false)
         if (!Array.from($('voiceName').options).some((o) => o.value === p.voiceName))
-          p.voiceName = m.neural ? 'kokoro-26' : ''
+          p.voiceName = m.pocket ? 'pocket-charles' : m.neural ? 'kokoro-26' : ''
         if (ai) $('aiState').textContent = 'Installed • running on this PC'
         sync()
         idle()

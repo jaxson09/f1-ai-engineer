@@ -30,9 +30,10 @@ foreach ($dep in @(
     Copy-Item ".cache/$($dep.slug)/lib/net45/$($dep.name).dll" -Destination $out -Force
 }
 Copy-Item native/SharpDX-LICENSE.txt $out
+& "$PSScriptRoot/tools/voices.ps1" -Destination "$out/Voices"
 $speech = (Get-ChildItem "$env:windir\Microsoft.NET\assembly\GAC_MSIL\System.Speech" -Recurse -Filter System.Speech.dll | Select-Object -First 1).FullName
 $csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-& $csc /nologo /target:winexe /platform:x64 /optimize+ /win32manifest:native\app.manifest /win32icon:native\pitwall.ico "/out:$out/Pitwall.exe" "/r:$speech" "/r:$out/Microsoft.Web.WebView2.Core.dll" "/r:$out/Microsoft.Web.WebView2.WinForms.dll" /r:System.Web.Extensions.dll /r:System.IO.Compression.FileSystem.dll "/r:$out/SharpDX.dll" "/r:$out/SharpDX.DirectInput.dll" native\Pitwall.cs native\Model.cs native\Wheels.cs native\Voice.cs
+& $csc /nologo /target:winexe /platform:x64 /optimize+ /win32manifest:native\app.manifest /win32icon:native\pitwall.ico "/out:$out/Pitwall.exe" "/r:$speech" "/r:$out/Microsoft.Web.WebView2.Core.dll" "/r:$out/Microsoft.Web.WebView2.WinForms.dll" /r:System.Web.Extensions.dll /r:System.IO.Compression.FileSystem.dll "/r:$out/SharpDX.dll" "/r:$out/SharpDX.DirectInput.dll" native\Pitwall.cs native\Model.cs native\Wheels.cs native\Voice.cs native\Pocket.cs
 if ($LASTEXITCODE -ne 0) {throw "Build failed"}
 Compress-Archive -Path $out -DestinationPath dist/Pitwall-Windows-x64.zip -Force
 Get-FileHash dist/Pitwall-Windows-x64.zip

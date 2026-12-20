@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Diagnostics;
 using System.Threading.Tasks;
@@ -95,14 +96,17 @@ partial class Pitwall {
         int id=generation;
         string voice=m["voice"],text=m["text"];
         int rate=int.Parse(m["rate"]),volume=int.Parse(m["volume"]);
-        if(voice.StartsWith("kokoro-")&&HasVoice){
+        string clip;
+        bool recorded=m.TryGetValue("clip",out clip)&&CallNames.Contains(clip)&&File.Exists(ClipPath(clip));
+        bool natural=voice.StartsWith("pocket-");
+        if(recorded||natural||(voice.StartsWith("kokoro-")&&HasVoice)){
             try{
-                byte[] data=(byte[])(await Generate(text,int.Parse(voice.Substring(7)),rate)).Clone();
+                byte[] raw;
+                if(recorded)raw=File.ReadAllBytes(ClipPath(clip));
+                else if(natural)raw=await RenderNatural(text,voice.Substring(7));
+                else raw=await Generate(text,int.Parse(voice.Substring(7)),rate);
                 if(id!=generation)return;
-                for(int i=44;i+1<data.Length;i+=2){
-                    short sample=(short)(BitConverter.ToInt16(data,i)*volume/100);
-                    data[i]=(byte)sample;data[i+1]=(byte)(sample>>8);
-                }
+                byte[] data=Audio.Prepare(raw,volume,natural?rate:0,recorded);
                 using(var stream=new MemoryStream(data))
                 using(var sound=new SoundPlayer(stream)){
                     player=sound;
@@ -115,6 +119,11 @@ partial class Pitwall {
             }catch(Exception ex){
                 if(id!=generation)return;
                 player=null;
+                if(recorded||natural){
+                    Send(new{kind="audioIssue",message=ex.Message});
+                    Send(new{kind="spoken"});
+                    return;
+                }
                 Send(new{kind="voiceFallback",message=ex.Message});
             }
         }

@@ -74,23 +74,37 @@ partial class Pitwall {
             await JS("document.getElementById('settings').click()");
             await Until("document.getElementById('modal').open");
             if(Environment.GetEnvironmentVariable("PITWALL_TEST_VOICE")=="yes"){
-                if(!HasVoice){
-                    await JS("document.getElementById('neuralInstall').click()");
-                    await Task.Delay(1800);
-                    await Until("document.getElementById('neuralInstall').hidden||!document.getElementById('neuralInstall').disabled",240000);
-                }
-                if(!HasVoice)throw new Exception(await JS("document.getElementById('neuralState').textContent"));
+                if(!HasPocket)throw new Exception("Missing built-in voice files");
                 string voice=await JS("document.getElementById('voiceName').value");
-                if(!voice.Contains("kokoro-26"))throw new Exception(voice);
-                var sample=await Generate("Okay. Gap to Le Claire, one point three seconds. Two tenths quicker last lap.",26,0);
+                if(!voice.Contains("pocket-charles"))throw new Exception(voice);
+                var raw=await RenderNatural("Okay, we're one point three behind Le Claire. You're two tenths quicker, so keep doing what you're doing.","charles");
+                var sample=Audio.Prepare(raw,90,0,false);
+                if(Audio.Prepare(raw,90,5,false).Length>=sample.Length||Audio.Prepare(raw,90,-5,false).Length<=sample.Length)
+                    throw new Exception("Speech rate control failed");
+                try{Audio.Prepare(new byte[46],80,0,true);throw new Exception("Invalid audio accepted");}
+                catch(InvalidDataException){}
+                if(BitConverter.ToInt32(sample,40)!=sample.Length-44 ||BitConverter.ToInt32(sample,24)!=24000)throw new Exception("Bad PCM output");
+                for(int i=44;i+1<sample.Length;i+=2)if(Math.Abs((int)BitConverter.ToInt16(sample,i))>26000)throw new Exception("Overloaded speech");
                 File.WriteAllBytes(Path.Combine(Application.StartupPath,"voice.wav"),sample);
-                Console.WriteLine("Neural radio rendered "+sample.Length+" bytes");
+                Console.WriteLine("Charles rendered "+sample.Length+" bytes. Levels and tempo OK");
                 await JS("const volumeControl=document.getElementById('volume');volumeControl.value=0;volumeControl.dispatchEvent(new Event('change'));document.getElementById('test').click()");
                 await Until("document.getElementById('micState').textContent.includes('Speaking')");
                 await Until("document.getElementById('micState').textContent.includes('Standby')",45000);
-                if((await JS("document.getElementById('neuralState').textContent")).Contains("Windows voice used"))
-                    throw new Exception("Neural output fell back to Windows speech");
-                Console.WriteLine("Neural voice playback completed at zero volume");
+                if(!(await JS("document.getElementById('voiceSource').textContent")).Contains("Pocket TTS"))
+                    throw new Exception(await JS("document.getElementById('voiceSource').textContent"));
+                Console.WriteLine("Pocket TTS playback completed at zero volume");
+                string clip=ClipPath("check");
+                Directory.CreateDirectory(Path.GetDirectoryName(clip));
+                try {
+                    File.WriteAllBytes(clip,TestSpeech("ask").ToArray());
+                    Send(new{kind="clips",clips=Clips});
+                    await Until("!document.getElementById('playClip').disabled");
+                    await JS("document.getElementById('playClip').click()");
+                    await Until("document.getElementById('micState').textContent.includes('Speaking')");
+                    await Until("document.getElementById('micState').textContent.includes('Standby')");
+                    await Until("document.getElementById('voiceSource').textContent.includes('Pocket TTS')");
+                    Console.WriteLine("Local WAV playback completed with a simulated clip");
+                }finally{File.Delete(clip);}
             }
             if(Environment.GetEnvironmentVariable("PITWALL_TEST_AI")=="yes"){
                 if(!Installed)await JS("document.getElementById('install').click()");

@@ -5,7 +5,7 @@ import { answer, context } from '../app/engineer.js'
 import { blank, ingest, code, circuit } from '../app/telemetry.js'
 import { chassis } from '../app/car.js'
 import { paints, teams, roster } from '../app/teams.js'
-import { spoken } from '../app/radio.js'
+import { spoken, radioCall, clipFor } from '../app/radio.js'
 import { assign } from '../app/wheels.js'
 import { learn, valid } from '../app/trace.js'
 import maps from '../app/maps.js'
@@ -32,6 +32,23 @@ test('Driver, car position, follow-up, sector and natural spoken times', () => {
     spoken('P4. 1:29.842. ERS 57%'),
     /P four. one minute, twenty nine point eight four two seconds. E R S fifty seven percent/,
   )
+})
+test('Natural calls keep lap accuracy and isolate WAVs from dynamic readings', () => {
+  const s = demo()
+  const say = (question) => spoken(radioCall(answer(s, question)))
+  assert.match(say('last lap'), /one twenty nine point eight four two/)
+  assert.match(say('fuel'), /good on fuel.*fifty eight point four.*zero point seven two/)
+  assert.match(say('gap ahead'), /Le Claire.*P three.*about one point three seconds ahead/)
+  assert.match(say('front right temperature'), /Your front right inner temperature is ninety two degrees/)
+  assert.equal(clipFor(answer(s, 'radio check')), 'check')
+  assert.equal(clipFor(answer(s, 'is my lap valid')), 'valid')
+  assert.equal(clipFor('Safety car deployed.'), 'safety')
+  assert.equal(clipFor('Virtual safety car. Watch your delta.'), 'virtual')
+  assert.equal(clipFor('Yellow flag. Watch for traffic.'), 'yellow')
+  assert.equal(clipFor('Lap invalid. Reset and prepare for another run.'), 'invalid')
+  assert.equal(clipFor('DRS available.'), 'drs')
+  assert.equal(clipFor('Lap still valid. P4.'), '')
+  assert.equal(clipFor(answer(s, 'gap behind')), '')
 })
 test('Time loss, spoken positions and follow-ups preserve the intended reading', () => {
   const s = demo(7, 1)

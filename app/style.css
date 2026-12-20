@@ -1247,3 +1247,30 @@ input[type='range'] {
 #options #voiceWarning {
   color: var(--red);
 }
+#voice details {
+  padding: 0.95rem 0;
+  border-top: 1px solid var(--line);
+}
+#voice summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+#voice summary::marker {
+  color: var(--accent);
+}
+#voice #voiceSource {
+  margin-top: -0.2rem;
+  color: #c1cbd5;
+}
+.clipButtons {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+.clipButtons .primary {
+  margin: 0;
+}
+#voice #playClip:disabled {
+  opacity: 0.42;
+  cursor: default;
+}

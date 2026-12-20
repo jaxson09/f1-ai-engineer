@@ -98,12 +98,13 @@ partial class Pitwall : Form {
                 var ips=Dns.GetHostAddresses(Dns.GetHostName()).Where(x=>x.AddressFamily==AddressFamily.InterNetwork).Select(x=>x.ToString()).ToArray();
                 try{speaker=new SpeechSynthesizer();systemVoice=speaker.Voice.Name;}catch{}
                 var voices=speaker==null?new string[0]:speaker.GetInstalledVoices().Where(x=>x.Enabled).Select(x=>x.VoiceInfo.Name).ToArray();
-                Send(new {kind="info",ips,voices,ai=Installed,neural=HasVoice});
+                Send(new {kind="info",ips,voices,ai=Installed,neural=HasVoice,pocket=HasPocket,clips=Clips});
                 break;
             case "port": Bind(int.Parse(m["value"]),m["filter"],m["mirror"]);break;
             case "listen": Listen(m["value"]);break;
             case "say": Say(m);break;
             case "voiceInstall": InstallVoice();break;
+            case "chooseClip": ChooseClip(m["value"]);break;
             case "wheel": SelectWheel(m["value"]);break;
             case "cancel": if(inference!=null)try{inference.Kill();}catch{} break;
             case "fullscreen":

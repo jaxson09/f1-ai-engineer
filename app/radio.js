@@ -35,6 +35,60 @@ function number(n) {
     return number(Math.floor(n / 1000)) + ' thousand' + (n % 1000 ? ' ' + number(n % 1000) : '')
   return String(n)
 }
+// Keep exact figures on the screen. Deliver common radio calls in one breath.
+export function radioCall(text) {
+  return text
+    .replace(/^(.+?) is P(\d+), (\d+(?:\.\d+)?) seconds (ahead|behind)\./, (_, name, pos, gap, side) => {
+      const rounded = +gap >= 1 ? Number((+gap).toFixed(1)) : Number(gap)
+      return (
+        name +
+        ' is in P' +
+        pos +
+        ', ' +
+        (rounded !== +gap ? 'about ' : '') +
+        rounded +
+        (rounded === 1 ? ' second ' : ' seconds ') +
+        side +
+        '.'
+      )
+    })
+    .replace(
+      /^(\d+\.\d) kilos\. \+?(\d+\.\d+) laps to target\. Fuel on target\./,
+      "You're good on fuel, $1 kilos left and $2 laps in hand.",
+    )
+    .replace(/^(\d+) percent battery\./, "You've got $1 percent on the battery.")
+    .replace(/^Personal best, /, 'Your best lap was ')
+    .replace(/^Last lap, /, 'That last lap was ')
+    .replace(/^Last (\d+) valid laps averaged /, 'Over the last $1 clean laps, you averaged ')
+    .replace(
+      /\. Biggest loss last lap was sector (\d), (\d+\.\d+) seconds off your best split\./,
+      '. Most of the time is in sector $1, $2 off your best.',
+    )
+    .replace(
+      /^(front left|front right|rear left|rear right) (.+?), (\d+(?:\.\d+)?) (degrees|percent|PSI)\./i,
+      'Your $1 $2 is $3 $4.',
+    )
+    .replace(
+      /(\d+):(\d\d)\.(\d{3})/g,
+      (_, mins, secs, fraction) =>
+        (+mins ? number(+mins) + ' ' + (+secs < 10 ? 'oh ' : '') : '') + Number(secs) + '.' + fraction,
+    )
+    .replace(/’/g, "'")
+}
+export function clipFor(text) {
+  if (/^Loud and clear\./.test(text)) return 'check'
+  if (text === 'Yellow flag. Watch for traffic.') return 'yellow'
+  if (text === 'Safety car deployed.') return 'safety'
+  if (text === 'Virtual safety car. Watch your delta.') return 'virtual'
+  if (
+    text === 'Lap invalid. Use this lap to prepare for the next run.' ||
+    text === 'Lap invalid. Reset and prepare for another run.'
+  )
+    return 'invalid'
+  if (text === 'Lap still valid.') return 'valid'
+  if (text === 'DRS available.') return 'drs'
+  return ''
+}
 export function spoken(text) {
   return text
     .replace(

@@ -8,9 +8,9 @@ Pitwall is a free, unofficial race engineer for F1 25. Run it beside the game or
 
 ## First launch
 
-1. Download the **Windows x64 ZIP**, extract the entire folder and open **Pitwall.exe**. Keep the DLLs and app folder next to the executable. This build is unsigned. The release includes a SHA-256 checksum.
+1. Download the **Windows x64 ZIP**, extract the entire folder and open **Pitwall.exe**. Keep the DLLs, app and Voices folders next to the executable. This build is unsigned. The release includes a SHA-256 checksum.
 2. Try the **Silverstone demo**. The top-right connection menu lets you preview practice, qualifying or a different circuit. Demo readings are illustrative.
-3. For the calmer British voices, choose **Settings → Radio & AI → Get neural voices**. Pitwall verifies and installs a separate 166 MB Kokoro voice pack. George is the initial selection. Fable, Lewis and Emma are also available. Windows voices remain available. Neural synthesis can take several seconds depending on CPU speed.
+3. [Listen to Charles](https://github.com/jaxson09/f1-ai-engineer/releases/download/v0.2.1/Charles-radio-sample.wav), the default engineer. The ZIP includes three offline voices, Charles, Mary and Alba. Open **Settings → Radio & AI** to preview or change them. The first launch of this update selects Charles at normal speed. Later choices are saved. Windows voices and the older optional Kokoro pack remain available.
 4. For free-form questions, open **Settings → Radio & AI → Download model & runtime**. Allow about 1.15 GB and keep Pitwall open until installation finishes. Telemetry answers, the research guide and speech work without the model.
 5. Press **F11** for full screen. Display settings include units, accent colour, tower side, map rotation, marker labels, and inner or surface tyre temperatures. Drag or zoom the map and use the target icon to reset it.
 
@@ -43,7 +43,8 @@ If you cannot connect, check the network adapter, IP, port and game format. Make
 
 ## Talk to your engineer
 
-- Under **Radio & AI** choose a Windows voice, speed and volume. Use **Test voice** to check output. Pitwall uses that computer’s default microphone and audio output.
+- Under **Radio & AI**, choose your engineer, speech rate and volume. Use **Test voice** to check output. Pitwall uses that computer’s default microphone and audio output. The built-in voices generate speech locally from recorded voice presets. Response time depends on your CPU. The timing screen keeps full precision even when a spoken gap is rounded.
+- **Recorded calls** lets you play actual recordings for radio checks, yellow flags, safety cars, virtual safety cars, lap validity and DRS availability. Select a call and choose a 16-bit PCM WAV you have permission to use (mono or stereo, 8–48 kHz, up to 20 seconds and 8 MB). Use **Play recording** to check it. These files play as whole calls. Dynamic answers use the selected engineer. No voice cloning is involved. Switch off **Play my recordings** to disable all overrides.
 - Enable **Hey engineer**, say those words, pause for the listening indicator and ask one question. A headset helps prevent audio feedback.
 - **Wheel attached to this PC** — open **Settings → Wheel**, select the connected device, and click **Learn** next to F1 radio. Press the existing game engineer button. Then learn a different spare button for Pitwall. Your choices are remembered for this specific DirectInput device. Pressing a button in settings shows its number and driver label when available. The app rejects duplicate assignments. It cannot read or change the game's control preset, so leave that spare button unassigned in F1 25. Select **Off** for Game UDP Action to use direct buttons.
 - **Wheel attached to the other PC** — assign a spare button to **UDP Action 1** in the F1 25 wheel preset. In Pitwall select the same UDP Action under **Settings → Wheel**. You can choose actions 1–12. Tap once while telemetry is live. An enabled UDP Action overrides local button input.
@@ -78,12 +79,12 @@ If you cannot connect, check the network adapter, IP, port and game format. Make
 - Click the car for an expanded four-corner readout. The diagrams use original team colours and illustrations with the [FIA season width and wheelbase limits](https://www.fia.com/news/new-era-competition-fia-showcases-future-focused-formula-1-regulations-2026-and-beyond). Exact team CAD dimensions, sponsor marks and special liveries are outside the telemetry data. Live identities follow the game's participants. The selectable demo grids reflect [late 2025](https://www.fia.com/system/files/decision-document/2025_italian_grand_prix_-_entry_list.pdf) and [2026](https://www.formula1.com/en/latest/article/all-the-2026-f1-driver-numbers-confirmed-in-full.5rh7o9mPntG7NerzVk9onc).
 - Before the app has a full game trace, markers follow lap distance on reference outlines. Pitwall samples the field's world coordinates in lap-distance order and saves a circuit trace locally once there is sufficient coverage and the geometry passes sanity checks. A game trace uses fresh world positions for the markers. The line represents the cars' path and may deviate from the centreline. The app does not draw a separate pit lane.
 - Speech and optional AI run locally. AI can give incorrect advice and cannot search the web. Common calls use direct readings and calculations. Model replies are labelled **Local AI**.
-- Preferences and the optional model live under `%LOCALAPPDATA%\Pitwall`. Pitwall does not save microphone audio. It keeps radio history in memory and writes temporary text prompts with session data during local inference. It attempts to remove these after each answer. To reclaim model space, close Pitwall and remove its Qwen model folder.
+- Preferences and the optional model live under `%LOCALAPPDATA%\Pitwall`. Pitwall does not save microphone audio. Imported WAVs stay under its `Recordings` folder. To remove them, close Pitwall and delete those copies. Radio history stays in memory. The app uses temporary files for local AI prompts and generated speech and tries to remove them after use. To reclaim model space, close Pitwall and remove its Qwen model folder.
 - Desktop tests use synthetic UDP, simulated wheel events and synthesized speech. Additional packet tests replay short, publicly recorded game clips from [f1-game-telemetry](https://github.com/rdgonzaga/f1-game-telemetry/tree/main/tests/fixtures). This release has not been validated in an actual F1 25 session with a physical wheel, microphone or separate computers.
 
 ## Build and test
 
-On Windows x64 open PowerShell in the project. The build uses the .NET Framework C# compiler and pinned WebView2 and SharpDX packages verified by SHA-256. Output goes to `dist`. Node 24 is used for unit tests only.
+On Windows x64 open PowerShell in the project. The build uses the .NET Framework C# compiler and pinned WebView2, SharpDX and voice packages verified by SHA-256. The first build downloads about 245 MB for speech. Output goes to `dist`. Node 24 is used for unit tests only.
 
 ```powershell
 .\build.ps1
@@ -92,13 +93,14 @@ node --test tests/telemetry.test.mjs tests/radio.test.mjs
 .\tests\desktop.ps1 -WithAI -WithVoice
 ```
 
-The desktop test uses an isolated WebView profile, synthetic audio and UDP port 31988. The optional last command installs and tests the AI and voice models used by the app. To replay external fixtures, pass the local paths for race-2025-melbourne-lap.f1raw, race-2026-monza-finish.f1raw and race-2026-spa-wet-flashback.f1raw to `node tests/replay.mjs`.
+The desktop test uses an isolated WebView profile, synthetic audio and UDP port 31988. The optional last command installs and tests local AI and tests the bundled voice, playback levels and a simulated WAV recording. To replay external fixtures, pass the local paths for race-2025-melbourne-lap.f1raw, race-2026-monza-finish.f1raw and race-2026-spa-wet-flashback.f1raw to `node tests/replay.mjs`.
 
 ## Credits
 
 Pitwall code is available under the [MIT License](LICENSE). Third-party materials retain their own licences.
 
 - [Circuit outlines by Tomislav Bacinger](https://github.com/bacinger/f1-circuits), projected to local coordinates. [Licence](app/CIRCUITS-LICENSE.md).
+- [Kyutai Pocket TTS](https://github.com/kyutai-labs/pocket-tts/releases/tag/v4.0.1), English 2026-10 and prepared voice presets. See [voice credits and licences](native/Voice-credits.md) or `Voices/Voice-credits.md` in the download.
 - [Lucide](https://lucide.dev/) icons and [licence](app/LUCIDE-LICENSE.txt). Inter, Barlow Condensed and IBM Plex Mono via Fontsource under the included [font licences](app/fonts).
 - [SharpDX DirectInput](https://github.com/sharpdx/SharpDX) under the included [licence](native/SharpDX-LICENSE.txt). Optional [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.12.23) speech runtime with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) voices. Both are downloaded separately from upstream.
 - Microsoft WebView2 loader and managed bindings. The ZIP includes the SDK licence and notices.
