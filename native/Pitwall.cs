@@ -45,6 +45,7 @@ partial class Pitwall : Form {
         web.DefaultBackgroundColor = BackColor;
         Controls.Add(web);
         flush.Tick += (o,e) => {
+            PollWheel();
             lock(packets){
                 if(packets.Count>0 || error!=null){
                     Send(new {kind="udp", data=packets.ToArray(), source, count, error});
@@ -55,7 +56,7 @@ partial class Pitwall : Form {
         };
         Shown += Init;
         FormClosed += (o,e) => {
-            flush.Stop();
+            flush.Stop();Silence();DropWheel();if(direct!=null)direct.Dispose();
             if(socket!=null) socket.Close();
             StopListening();
             if(speaker!=null) speaker.Dispose();
@@ -95,25 +96,16 @@ partial class Pitwall : Form {
         switch(m["kind"]){
             case "init":
                 var ips=Dns.GetHostAddresses(Dns.GetHostName()).Where(x=>x.AddressFamily==AddressFamily.InterNetwork).Select(x=>x.ToString()).ToArray();
-                try{speaker=new SpeechSynthesizer();}catch{}
+                try{speaker=new SpeechSynthesizer();systemVoice=speaker.Voice.Name;}catch{}
                 var voices=speaker==null?new string[0]:speaker.GetInstalledVoices().Where(x=>x.Enabled).Select(x=>x.VoiceInfo.Name).ToArray();
-                Send(new {kind="info",ips,voices,ai=Installed});
+                Send(new {kind="info",ips,voices,ai=Installed,neural=HasVoice});
                 break;
             case "port": Bind(int.Parse(m["value"]),m["filter"],m["mirror"]);break;
             case "listen": Listen(m["value"]);break;
-            case "say":
-                if(speaker==null)break;
-                speaker.SpeakAsyncCancelAll();
-                if(m["text"]=="")break;
-                if(m["voice"]!="")speaker.SelectVoice(m["voice"]);
-                speaker.Rate=int.Parse(m["rate"]);
-                speaker.Volume=int.Parse(m["volume"]);
-                var prompt=new Prompt(m["text"]);
-                speaking=prompt;
-                speaker.SpeakCompleted-=FinishSpeech;
-                speaker.SpeakCompleted+=FinishSpeech;
-                speaker.SpeakAsync(prompt);
-                break;
+            case "say": Say(m);break;
+            case "voiceInstall": InstallVoice();break;
+            case "wheel": SelectWheel(m["value"]);break;
+            case "cancel": if(inference!=null)try{inference.Kill();}catch{} break;
             case "fullscreen":
                 full=!full;
                 WindowState=FormWindowState.Normal;
@@ -163,11 +155,11 @@ partial class Pitwall : Form {
                 string ip=endpoint.Address.ToString();
                 if(filter!=""&&ip!=filter)continue;
                 var format=BitConverter.ToUInt16(bytes,0);
-                if(format!=2025){
-                    if(format>=2020&&format<=2027)error="Received "+format+". Select UDP Format 2025 in F1 25.";
+                if(format!=2025&&format!=2026){
+                    if(format>=2020&&format<=2027)error="Received "+format+". Select UDP Format 2025 or 2026.";
                     continue;
                 }
-                if(bytes[6]==0||bytes[6]==5||bytes[6]>12)continue;
+                if(bytes[6]==5||(bytes[6]>12&&bytes[6]!=16))continue;
                 // Only localhost traffic may be mirrored. LAN packets never forward.
                 if(target!=null&&ip=="127.0.0.1"){
                     try{ client.Send(bytes,bytes.Length,target); }
@@ -202,13 +194,26 @@ partial class Pitwall : Form {
             if(en==null)throw new Exception("Install an English speech pack in Windows Language settings.");
             var engine=mic=new SpeechRecognitionEngine(en);
             var grammar=new GrammarBuilder{Culture=en.Culture};
+            string[] commands=new string[0];
             if(mode=="wake")grammar.Append("hey engineer");
             else{
-                grammar.Append(new Choices("fuel","tyres","tyre wear","gap ahead","gap behind","weather","race update","battery","damage","when should I box","radio check","last lap","strategy","pace","penalties","track temperature","pit window","position","how is my fuel","how are my tyres","how many laps left","what is the gap ahead","what is the gap behind"));
-                engine.LoadGrammar(new DictationGrammar());
+                commands=new[]{"fuel","tyres","tyre wear","gap ahead","gap behind","weather","race update","battery","damage","when should I box","radio check","last lap","strategy","pace","penalties","track temperature","pit window","position","how is my fuel","how are my tyres","how many laps left","what is the gap ahead","what is the gap behind","track limits","how much fuel do I have","how is my pace","front left temperature","front right temperature","rear left temperature","rear right temperature","what tyres are they on","who is behind me","where am I losing time","gap to pole","time left","pit speed limit","tyre pressures","what about behind","how many warnings","how is my teammate doing","say again","repeat","what is my best lap","where will I rejoin","what is the fastest lap","sector one","sector two","sector three","how many stops","will it rain","are we catching them"};
+                grammar.Append(new Choices(commands));
+                try{engine.LoadGrammar(new DictationGrammar());}catch(InvalidOperationException){}
             }
             engine.LoadGrammar(new Grammar(grammar));
+            // Windows may reject a short, correctly transcribed command if dictation
+            // competes with the phrase list. Recover only in an already-open question.
+            engine.SpeechRecognitionRejected+=(o,e)=>{
+                if(mic!=engine||mode!="ask"||e.Result==null)return;
+                if(e.Result.Confidence>=.43f&&commands.Contains(e.Result.Text,StringComparer.OrdinalIgnoreCase))
+                    Send(new{kind="heard",mode,text=e.Result.Text});
+                else Send(new{kind="unclear"});
+            };
             engine.SpeechRecognized+=(o,e)=>{
+#if SIMULATED_SPEECH
+                Console.WriteLine("Recognition: "+e.Result.Text+" "+e.Result.Confidence);
+#endif
                 if(mic==engine&&e.Result.Confidence>=(mode=="wake"?.65f:.28f))
                     Send(new {kind="heard",mode,text=e.Result.Text});
             };

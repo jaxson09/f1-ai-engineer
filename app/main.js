@@ -1,3 +1,6 @@
+import { wheelControls } from './wheels.js'
+import { spoken } from './radio.js'
+import { roster, teams } from './teams.js'
 import { research, reference } from './research.js'
 import maps from './maps.js'
 import { icon } from './icons.js'
@@ -27,6 +30,10 @@ const p = {
   filter: '',
   mirror: '',
   action: 0,
+  wheel: '',
+  bindings: {},
+  demoYear: 2025,
+  demoDriver: 3,
   wake: false,
   ai: true,
   volume: 85,
@@ -65,18 +72,34 @@ let audio = 'off',
   previousButton = false,
   lastButton = 0,
   voiceError = ''
+let memory = {},
+  lastReply = '',
+  neural = false,
+  aiTimer,
+  aiFallback = '',
+  lastQuestion = ''
 let log = [],
   samples = [],
   calls = new Map(),
   lastCall = 0,
   previousTrack
 function newDemo() {
-  sim = demo(+p.demoTrack, +p.demoType)
+  sim = demo(+p.demoTrack, +p.demoType, +p.demoYear, +p.demoDriver)
   simStart = Date.now()
   if (!connected) startSession(sim)
 }
 function startSession(s) {
   current = s
+  if (pending) send('cancel')
+  if (speaking) {
+    send('say', { text: '' })
+    speaking = false
+    idle()
+  }
+  memory = {}
+  lastReply = ''
+  lastQuestion = ''
+  clearTimeout(aiTimer)
   log = []
   samples = []
   calls.clear()
@@ -87,8 +110,14 @@ function startSession(s) {
   if (s.demo)
     message(
       p.demoType == 15
-        ? 'P4, 1.32 seconds behind Leclerc. You were two tenths quicker last lap. Keep closing the gap.'
-        : 'Track is clear for a push lap. Ask me where you’re losing time.',
+        ? answer(s, 'gap ahead') +
+            ' ' +
+            (s.cars[2].last > s.cars[3].last
+              ? 'You were ' +
+                ((s.cars[2].last - s.cars[3].last) / 1000).toFixed(2) +
+                ' seconds quicker last lap.'
+              : '')
+        : answer(s, 'strategy'),
       false,
     )
   else if (s.uid) message('Telemetry connected. ' + trackName(s.track) + '. Ask for a session update.', false)
@@ -136,11 +165,7 @@ function speak(text, force = false) {
     voice: p.voiceName,
     volume: String(p.volume),
     rate: String(p.rate),
-    text: text
-      .replace(/([+-])(\d+\.\d+)/g, (_, sign, n) => (sign === '-' ? 'minus ' : 'plus ') + n)
-      .replace(/\bP(\d+)\b/g, 'position $1')
-      .replace(/\bERS\b/g, 'E R S')
-      .replace(/\bDRS\b/g, 'D R S'),
+    text: spoken(text),
   })
 }
 function talk() {
@@ -165,7 +190,16 @@ function message(text, read = true, who = 'Engineer') {
   const stamp = new Date().toLocaleTimeString('en-GB')
   log.push({ text, who, stamp })
   if (log.length > 100) log.shift()
-  if (who === 'Driver') return
+  if (who === 'Driver') {
+    $('heard').textContent = 'You · ' + text
+    $('heard').hidden = false
+    return
+  }
+  $('heard').hidden = true
+  if (who !== 'Microphone') {
+    lastReply = text
+    memory.last = text
+  }
   $('reply').textContent = text
   $('reply').scrollTop = 0
   html(
@@ -183,54 +217,75 @@ function message(text, read = true, who = 'Engineer') {
 function ask(q) {
   q = q.trim().slice(0, 360)
   if (!q) return
+  if (speaking) {
+    speaking = false
+    send('say', { text: '' })
+  }
+  if (pending) send('cancel')
+  pending = false
+  clearTimeout(aiTimer)
+  const id = ++replyId
   idle()
-  message(q, false, 'Driver')
   const valid = current.demo || connected
-  const direct =
-    valid &&
-    !(
-      ai &&
-      p.ai &&
-      !/understeer|oversteer|lockup|locking up|tyre.*overheat/i.test(q) &&
-      /^(why|explain|teach|what if|how do i|how should|how can|what causes|compare|can you explain)/i.test(q)
-    )
-      ? answer(current, q)
-      : null
+  const previous = lastQuestion
+  lastQuestion = q
+  message(q, false, 'Driver')
+  const direct = valid ? answer(current, q, memory, p) : null
   if (direct) {
-    replyId++
-    pending = false
-    idle()
     message(direct)
     return
   }
-  if (ai && p.ai) {
-    if (pending) {
-      notice('Waiting for the current AI response.')
-      return
+  const notes = reference(q)
+  aiFallback = notes
+    ? notes
+        .split(/(?<=\.) /)
+        .slice(0, 2)
+        .join(' ')
+    : valid
+      ? 'I didn’t get a reliable answer for “' +
+        q.slice(0, 72) +
+        '”. ' +
+        (ai && p.ai
+          ? 'Try naming a driver, corner or reading.'
+          : 'Open Radio and AI to enable free-form questions.')
+      : 'I’m missing live telemetry. Check the game’s UDP output.'
+  if (
+    !valid &&
+    /gap|tyres?|tires?|fuel|battery|position|timing|my (lap|car)|laps? left|weather|damage/i.test(q)
+  ) {
+    message(aiFallback)
+    return
+  }
+  if (!ai || !p.ai) {
+    message(aiFallback)
+    return
+  }
+  pending = true
+  idle()
+  const recent =
+    previous &&
+    lastReply &&
+    /^(and|they|he|him|but|that|why|how about|what about|can you|their|his|what does that)\b/i.test(q)
+      ? '\nPrevious exchange: ' + previous + ' / ' + lastReply.slice(0, 260)
+      : ''
+  const value =
+    'Session data: ' +
+    (valid ? JSON.stringify(context(current)) : 'No telemetry available.') +
+    recent +
+    (notes ? '\nEngineering reference: ' + notes : '') +
+    '\nDriver question: ' +
+    q
+  send('ask', { value, id: String(id) })
+  $('reply').textContent = 'Checking with local AI…'
+  aiTimer = setTimeout(() => {
+    if (id === replyId && pending) {
+      replyId++
+      pending = false
+      send('cancel')
+      idle()
+      message(aiFallback)
     }
-    pending = true
-    idle()
-    const notes = reference(q)
-    const recent = log
-      .slice(-3, -1)
-      .map((x) => x.who + ' ' + x.text)
-      .join(' ')
-      .slice(-500)
-    const value =
-      'Session data: ' +
-      (valid ? JSON.stringify(context(current)) : 'No telemetry available.') +
-      (recent ? '\nPrevious radio: ' + recent : '') +
-      (notes ? '\nEngineering reference: ' + notes : '') +
-      '\nDriver question: ' +
-      q
-    send('ask', { value, id: String(++replyId) })
-    $('reply').textContent = 'Checking with local AI…'
-  } else
-    message(
-      valid
-        ? 'Try “gap ahead”, “strategy” or “pace”. Enable local AI in Radio & AI for open questions.'
-        : 'No current telemetry. Check the game’s UDP output and connection settings.',
-    )
+  }, 32000)
 }
 function connect() {
   seen = false
@@ -261,7 +316,7 @@ function packets(m) {
     }
     if (bytes[6] === 3 && p.action > 0) {
       const pressed = !!(live.buttons & (1 << (19 + Number(p.action))))
-      if (pressed && !previousButton && connected && Date.now() - lastButton > 600) {
+      if (pressed && !previousButton && !$('modal').open && connected && Date.now() - lastButton > 600) {
         lastButton = Date.now()
         if (audio !== 'ask') talk()
       }
@@ -288,7 +343,18 @@ function refresh() {
     reset()
   }
   if (connected && now - live.packets[10] > 6000) {
-    for (const key of ['wear', 'wings', 'floor', 'diffuser', 'sidepod', 'gearbox', 'engine', 'blisters'])
+    for (const key of [
+      'wear',
+      'wings',
+      'floor',
+      'diffuser',
+      'sidepod',
+      'gearbox',
+      'engine',
+      'blisters',
+      'brakeDamage',
+      'tyreDamage',
+    ])
       delete live.cars[live.player][key]
   }
   if (
@@ -301,7 +367,9 @@ function refresh() {
     !speaking &&
     now - lastCall > 9000
   ) {
-    const note = alerts(live).find(([key]) => !calls.has(key) || now - calls.get(key) > 90000)
+    const activeCalls = alerts(live)
+    for (const key of calls.keys()) if (!activeCalls.some(([current]) => key === current)) calls.delete(key)
+    const note = activeCalls.find(([key]) => !calls.has(key))
     if (note) {
       calls.set(note[0], now)
       lastCall = now
@@ -387,9 +455,9 @@ function init() {
     )
     .join('')
   navbar.querySelectorAll('button').forEach((btn, i) => (btn.onclick = () => navigate(i)))
-  $('demoTrack').innerHTML = Object.keys(maps)
-    .sort((a, b) => maps[a].name.localeCompare(maps[b].name))
-    .map((i) => '<option value="' + i + '">' + maps[i].name + '</option>')
+  $('demoTrack').innerHTML = [...Object.keys(maps), '39', '40', '41']
+    .sort((a, b) => trackName(a).localeCompare(trackName(b)))
+    .map((i) => '<option value="' + i + '">' + trackName(i) + '</option>')
     .join('')
   $('action').innerHTML =
     '<option value="0">Off</option>' +
@@ -398,10 +466,19 @@ function init() {
       (_, i) => '<option value="' + (i + 1) + '">UDP Action ' + (i + 1) + '</option>',
     ).join('')
   $('voiceName').innerHTML = '<option value="">System default</option>'
+  function drivers() {
+    const list = roster(p.demoYear)
+    if (p.demoDriver >= list.length) p.demoDriver = 3
+    $('demoDriver').replaceChildren(
+      ...list.map((d, i) => new Option(teams[d.team] + ' · ' + d.name + ' #' + d.number, i)),
+    )
+  }
+  drivers()
   $('options')
     .querySelectorAll('input,select')
     .forEach((input) => {
       const key = input.id
+      if (!(key in p)) return
       if (key === 'port' || key === 'filter' || key === 'mirror') return
       input.onchange = () => {
         p[key] =
@@ -410,10 +487,11 @@ function init() {
             : typeof p[key] === 'number'
               ? Number(input.value)
               : input.value
+        if (key === 'demoYear') drivers()
         save()
         sync()
         if (key === 'mode') connect()
-        if (key === 'demoType' || key === 'demoTrack') newDemo()
+        if (key.startsWith('demo')) newDemo()
         if (key === 'wake') {
           voiceError = ''
           $('voiceWarning').textContent = ''
@@ -466,8 +544,50 @@ function init() {
     else if (document.fullscreenElement) document.exitFullscreen()
     else document.documentElement.requestFullscreen()
   }
+  $('expandCar').onclick = () => $('expandCar').closest('.car').classList.toggle('expanded')
+  $('chassis').onclick = () => $('expandCar').click()
   $('expand').onclick = () => $('expand').closest('.circuit').classList.toggle('expanded')
-  $('test').onclick = () => speak('Radio check. Loud and clear. You are good to go.', true)
+  $('test').onclick = () =>
+    speak('Okay. Gap ahead, 1.3 seconds. Two tenths quicker last lap. Keep it tidy on the exits.', true)
+  $('openWheel').onclick = () => settings('bindings')
+  $('neuralInstall').onclick = () => {
+    if (!host) {
+      $('neuralState').textContent = 'Open Pitwall.exe to install the voice pack.'
+      return
+    }
+    $('neuralInstall').disabled = true
+    $('neuralState').textContent = 'Starting download…'
+    send('voiceInstall')
+  }
+  const enableVoices = (choose) => {
+    if (!neural) {
+      neural = true
+      for (const [sid, name] of [
+        [26, 'George · UK · composed'],
+        [25, 'Fable · UK · clear'],
+        [27, 'Lewis · UK · relaxed'],
+        [21, 'Emma · UK · warm'],
+      ]) {
+        $('voiceName').add(new Option(name, 'kokoro-' + sid))
+      }
+    }
+    $('neuralInstall').hidden = true
+    $('neuralState').textContent = 'Neural voices installed · generated offline on this PC'
+    if (choose || !p.neuralPreference) {
+      p.voiceName = 'kokoro-26'
+      p.neuralPreference = true
+      save()
+    }
+    sync()
+  }
+  const wheelEvent = wheelControls({
+    p,
+    send,
+    save,
+    talk: () => {
+      if (audio !== 'ask') talk()
+    },
+  })
   $('talk').onclick = talk
   $('timing').onclick = () => navigate(1)
   $('gap').onclick = () => {
@@ -525,12 +645,27 @@ function init() {
       if (!e.repeat) talk()
     }
     if (e.key === 'Escape') {
-      if (document.querySelector('.expanded')) $('expand').click()
+      if (document.querySelector('.expanded'))
+        document.querySelector('.expanded').classList.remove('expanded')
       else if (full) $('full').click()
     }
   }
   host?.addEventListener('message', ({ data: m }) => {
+    wheelEvent(m)
     switch (m.kind) {
+      case 'voiceInstalled':
+        enableVoices(true)
+        break
+      case 'voiceProgress':
+        $('neuralState').textContent = m.message
+        break
+      case 'voiceInstallError':
+        $('neuralInstall').disabled = false
+        $('neuralState').textContent = m.message
+        break
+      case 'voiceFallback':
+        $('neuralState').textContent = 'Windows voice used. ' + m.message
+        break
       case 'udp':
         packets(m)
         break
@@ -538,7 +673,9 @@ function init() {
         ai = m.ai
         $('ips').textContent = m.ips.join('  ·  ') || '127.0.0.1'
         for (const v of m.voices) $('voiceName').add(new Option(v, v))
-        if (!m.voices.includes(p.voiceName)) p.voiceName = ''
+        if (m.neural) enableVoices(false)
+        if (!Array.from($('voiceName').options).some((o) => o.value === p.voiceName))
+          p.voiceName = m.neural ? 'kokoro-26' : ''
         if (ai) $('aiState').textContent = 'Installed • running on this PC'
         sync()
         idle()
@@ -554,6 +691,9 @@ function init() {
         if (m.mode !== audio) break
         if (audio === 'wake') talk()
         else if (audio === 'ask') ask(m.text)
+        break
+      case 'unclear':
+        if (audio === 'ask') notice('Couldn’t make that out. Try again while the mic is open.')
         break
       case 'micError':
         voiceError = m.message
@@ -597,7 +737,10 @@ function init() {
         if (m.id === String(replyId)) {
           pending = false
           idle()
-          message(m.answer || m.error, !!m.answer, 'Local AI')
+          clearTimeout(aiTimer)
+          if (m.error) $('aiState').textContent = m.error
+          const usable = m.answer && m.answer.trim().length > 2 && m.answer.trim() !== lastReply
+          message(usable ? m.answer : aiFallback, true, usable ? 'Local AI' : 'Engineer')
         }
         break
     }

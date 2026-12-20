@@ -1,8 +1,9 @@
 import { grid, lapTime, race, sessions, trackName, weather, tyre, sectors, teams } from './telemetry.js'
+import { query } from './radio.js'
 export const signed = (n) => (n > 0 ? '+' : '') + n.toFixed(2)
 const sec = (ms) => (ms / 1000).toFixed(3)
 export function closing(s, back = false) {
-  if (!race(s)) return 'Check the timing screen for best lap differences.'
+  if (!race(s)) return qualifying(s)
   const c = s.cars[s.player]
   const rival = grid(s).find((d) => d.pos === c.pos + (back ? 1 : -1))
   if (!rival) return back ? 'No car behind.' : 'No car ahead.'
@@ -80,7 +81,8 @@ export function strategy(s) {
   const c = s.cars[s.player],
     wet = s.forecast.find((f) => f.in > 0 && f.in <= 15 && f.weather >= 3)
   if (!race(s)) {
-    if (s.type === 18 || s.type < 5) return pace(c)
+    if (s.type === 18 || s.type < 5)
+      return (s.type < 5 ? 'Practice plan. Hold fuel and setup steady for three clean laps. ' : '') + pace(c)
     const target = c.best || c.last
     return (
       (c.invalid ? 'Lap invalid. Reset for the next run. ' : '') +
@@ -113,9 +115,51 @@ export function strategy(s) {
     return 'Neutralised running. Check traffic and tyre life for a cheaper stop. ' + window
   if (c.lap >= s.ideal && c.lap <= s.latest && s.ideal)
     return 'In the pit window. Check the rejoin before boxing. ' + window
-  return window
+  return (
+    (s.ideal > c.lap ? 'Stay out for now. ' + (s.ideal - c.lap) + ' laps to the planned stop. ' : '') + window
+  )
 }
-export function answer(s, question) {
+export function answer(s, question, memory = {}, options = {}) {
+  const parts = question
+    .split(
+      /\s+(?:and|also|plus)\s+(?=(?:what|how|who|where|is |are |when|my |the |fuel|battery|tyres|tires|gap |ers|damage|weather|penalties|pressure|brake|sector))/i,
+    )
+    .slice(0, 3)
+  const replies = parts.map((q) => query(s, q, memory, options) || basic(s, q)).filter(Boolean)
+  if (!replies.length) return null
+  let result = [...new Set(replies)].join(' ').replace(/\s+/g, ' ').trim()
+  // On a repeat, report the change rather than replaying an old measurement.
+  const key = question
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, '')
+    .trim()
+  const c = s.cars[s.player]
+  if (memory.key === key && memory.player && key.length) {
+    const prev = memory.player
+    if (/gap ahead|gap in front/.test(key) && c.interval && prev.interval && prev.pos === c.pos && race(s)) {
+      const gain = prev.interval - c.interval
+      result +=
+        Math.abs(gain) < 30
+          ? ' Holding steady.'
+          : ' We’ve ' + (gain > 0 ? 'gained ' : 'lost ') + sec(Math.abs(gain)) + ' since you asked.'
+    } else if (
+      /fuel/.test(key) &&
+      Number.isFinite(prev.fuel) &&
+      Number.isFinite(c.fuel) &&
+      prev.fuel - c.fuel >= 0.1
+    ) {
+      result += ' Used ' + (prev.fuel - c.fuel).toFixed(1) + ' kilos since the last check.'
+    } else if (/battery|\bers\b/.test(key) && Math.abs(prev.ers - c.ers) >= 1) {
+      result +=
+        ' ' + (prev.ers > c.ers ? 'Down ' : 'Up ') + Math.round(Math.abs(c.ers - prev.ers)) + ' points.'
+    } else if (result === memory.last) result = 'No change. ' + result
+  }
+  memory.key = key
+  memory.player = { pos: c.pos, interval: c.interval, fuel: c.fuel, ers: c.ers }
+  memory.last = result
+  return result
+}
+function basic(s, question) {
   const q = question.toLowerCase().replace(/['’]/g, '')
   const c = s.cars[s.player],
     field = grid(s),
@@ -123,19 +167,22 @@ export function answer(s, question) {
     behind = field.find((d) => d.pos === c.pos + 1)
   const timed = !race(s)
   const compound = tyre[c.compound] || 'Unknown compound'
-  const fuel =
-    c.fuel.toFixed(1) +
-    ' kilos. ' +
-    (timed
-      ? ''
-      : signed(c.margin) +
-        ' laps to target. ' +
-        (c.margin < 0
-          ? 'Lift and coast before heavy braking zones. Aim to save ' +
-            Math.ceil((-100 * c.margin) / Math.max(1, s.total - c.lap + 1)) +
-            ' percent per lap.'
-          : 'Fuel on target.'))
-  const battery = Math.round(c.ers) + ' percent battery. ' + (c.ers < 20 ? 'Harvest where you can.' : '')
+  const fuel = !Number.isFinite(c.fuel)
+    ? 'I’m waiting for a fuel reading.'
+    : c.fuel.toFixed(1) +
+      ' kilos. ' +
+      (timed || !Number.isFinite(c.margin)
+        ? ''
+        : signed(c.margin) +
+          ' laps to target. ' +
+          (c.margin < 0
+            ? 'Lift and coast before heavy braking zones. Aim to save ' +
+              Math.ceil((-100 * c.margin) / Math.max(1, s.total - c.lap + 1)) +
+              ' percent per lap.'
+            : 'Fuel on target.'))
+  const battery = !Number.isFinite(c.ers)
+    ? 'Waiting for battery level.'
+    : Math.round(c.ers) + ' percent battery. ' + (c.ers < 20 ? 'Harvest where you can.' : '')
   const gap = (other, ms, side) =>
     !other
       ? 'No car ' + side + '.'
@@ -153,7 +200,7 @@ export function answer(s, question) {
   const tyres =
     compound +
     ', ' +
-    c.age +
+    (c.age ?? 'unknown') +
     ' laps old. ' +
     (wear === null
       ? 'Waiting for wear data.'
@@ -171,8 +218,27 @@ export function answer(s, question) {
         ? 'No rain forecast through the next ' + next.at(-1).in + ' minutes.'
         : 'No forward forecast yet.')
   const lead = field[0]
-  if (/^(help|commands|what can)/.test(q))
+  if (/^(help$|commands$|what can (i ask|you do))/.test(q))
     return 'Ask about pace, gaps, fuel, battery, damage, tyres, weather, penalties, or when to box.'
+  if (/improve.*(?:lap time|pace)|(?:gain|find|make up) time/.test(q)) return pace(c)
+  if (/how is (?:the |my )?car|car (?:status|check|feeling)/.test(q)) {
+    const damage = c.wings ? Math.max(...c.wings, c.floor ?? 0, c.diffuser ?? 0, c.sidepod ?? 0) : null
+    return (
+      (damage == null
+        ? 'Waiting for damage readings. '
+        : damage > 0
+          ? 'Bodywork damage up to ' + damage + ' percent. '
+          : 'Bodywork looks clean. ') +
+      tyres +
+      ' ' +
+      battery
+    )
+  }
+  if (
+    /^what can|^why|^how (do i|should i|can i)|^explain|^teach|^what if/.test(q) &&
+    !/oversteer|understeer|lock(ing)? up|fuel|tyre.*overheat|tire.*overheat/.test(q)
+  )
+    return null
   if (/radio check|can you hear|hello/.test(q))
     return 'Loud and clear. You are P' + c.pos + ' at ' + trackName(s.track) + '.'
   if (/catch|closing|pulling away|gaining/.test(q)) return closing(s, /behind|catch me|catch us/.test(q))
@@ -186,12 +252,14 @@ export function answer(s, question) {
   if (/pit (lane )?(speed|limit)/.test(q))
     return 'Pit speed limit ' + s.limit + ' kilometres per hour. Limiter ' + (c.limiter ? 'on.' : 'off.')
   if (
-    /pit stop|pit now|time to pit|box|strategy|pit window|undercut|overcut|when.*pit|should.*pit|stay out|rejoin|qualifying|next run/.test(
+    /pit stop|pit now|pitting|(?:until|before|time to).*pit|box|strategy|pit window|undercut|overcut|when.*pit|should.*pit|stay out|rejoin|qualifying|next run/.test(
       q,
     )
   )
     return strategy(s)
   if (/rain|weather|forecast|track temp|air temp/.test(q)) return sky + ' Air ' + s.air + ' degrees.'
+  if (/fuel|petrol|gas /.test(q) && /save|saving|conserve|lift|manage/.test(q))
+    return 'Lift a little earlier on the longest straight. Coast to your braking point. ' + fuel
   if (/fuel|petrol|gas /.test(q)) return fuel + (/battery|ers\b/.test(q) ? ' ' + battery : '')
   if (/\bers\b|battery|energy|overtake mode/.test(q)) return battery
   if (/\bdrs\b|rear flap/.test(q))
@@ -262,12 +330,14 @@ export function answer(s, question) {
         : /surface/.test(q)
           ? c.surface
           : c.inner
+    if (!a?.every(Number.isFinite)) return 'Waiting for temperature and pressure readings.'
     return (
       corners.map((n, i) => n + ' ' + Number(a[i].toFixed(1))).join(', ') +
       (a === c.psi ? ' PSI.' : ' degrees.')
     )
   }
   if (/overheat|too hot/.test(q) && /tyre|tire/.test(q)) {
+    if (!c.inner) return 'Waiting for tyre temperatures.'
     const max = Math.max(...c.inner)
     return (
       corners[c.inner.indexOf(max)] +
@@ -281,7 +351,8 @@ export function answer(s, question) {
     const fastest = field.filter((x) => x.best).sort((a, b) => a.best - b.best)[0]
     return fastest ? fastest.name + ' set ' + lapTime(fastest.best) + '.' : 'No fastest lap yet.'
   }
-  if (/pace|improve|losing|sector|faster|coaching|slower|compare/.test(q)) return pace(c)
+  if (/pace|improve|losing|lose time|finding time|sector|faster|coaching|slower|compare/.test(q))
+    return pace(c)
   if (/laps? (left|remaining|to go)|how many laps|time (left|remaining)/.test(q))
     return (
       (race(s) ? s.total - c.lap + 1 + ' laps including this one. ' : '') +
@@ -301,7 +372,11 @@ export function answer(s, question) {
       (['No flag', 'Green flag', 'Blue flag', 'Yellow flag'][c.flag] || 'No flag data') +
       '.'
     )
-  if (/position|status|summary|update|situation|how (am|are)|what lap|race report|where am|session/.test(q))
+  if (
+    /^status$|^summary$|race update|race summary|session update|situation|how (am i|are we) doing|race report|session status/.test(
+      q,
+    )
+  )
     return (
       sessions[s.type] +
       ' at ' +
@@ -324,6 +399,19 @@ export function alerts(s) {
   if (c.flag === 3) notes.push(['yellow', 'Yellow flag. Watch for traffic.'])
   if (c.wear && Math.max(...c.wear) >= 65) notes.push(['wear', answer(s, 'tyres')])
   if (race(s) && c.margin < -0.15) notes.push(['fuel', answer(s, 'fuel')])
+  if (
+    !race(s) &&
+    s.type >= 5 &&
+    s.type <= 14 &&
+    s.left > 0 &&
+    c.pit &&
+    c.best &&
+    s.left * 1000 < c.best + 35000
+  )
+    notes.push([
+      'final-run',
+      'Time for the last run. ' + Math.floor(s.left / 60) + ' minutes, ' + (s.left % 60) + ' seconds left.',
+    ])
   if (c.ers < 12) notes.push(['energy', answer(s, 'battery')])
   if (race(s) && s.ideal && s.ideal === c.lap) notes.push(['pit', strategy(s)])
   if (!race(s) && c.invalid) notes.push(['invalid', 'Lap invalid. Use this lap to prepare for the next run.'])
@@ -342,6 +430,8 @@ export function context(s) {
     weather: weather[s.weather],
     forecast: s.forecast.slice(0, 3).map((x) => ({ ...x, weather: weather[x.weather] })),
     advice: strategy(s),
+    pace: pace(c),
+    pitWindow: race(s) ? [s.ideal, s.latest, s.rejoin] : null,
     player: {
       position: c.pos,
       lap: c.lap,
@@ -351,10 +441,20 @@ export function context(s) {
       gear: c.gear,
       wear: c.wear,
       innerC: c.inner,
+      surfaceC: c.surface,
+      brakeC: c.brakes,
+      psi: c.psi,
+      bias: c.bias,
+      wingDamage: c.wings,
+      penaltySeconds: c.penalty,
+      trackWarnings: c.cuts,
+      bestSplits: sectors(c),
+      aero: c.aero,
+      overtake: c.overtake,
       age: c.age,
       ers: Math.round(c.ers),
-      fuel: +c.fuel.toFixed(1),
-      margin: race(s) ? +c.margin.toFixed(2) : null,
+      fuel: Number.isFinite(c.fuel) ? +c.fuel.toFixed(1) : null,
+      margin: race(s) && Number.isFinite(c.margin) ? +c.margin.toFixed(2) : null,
       compound: tyre[c.compound],
       team: teams[c.team],
     },

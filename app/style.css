@@ -471,7 +471,8 @@ canvas#track {
   width: 1.1rem;
   height: 1.1rem;
 }
-.circuit.expanded {
+.circuit.expanded,
+.car.expanded {
   position: fixed;
   inset: var(--pad);
   z-index: 3;
@@ -533,14 +534,153 @@ canvas#track {
   min-height: 0;
   background: radial-gradient(ellipse, #27303b77, transparent 65%);
 }
-.vehicle img {
+#chassis {
+  cursor: zoom-in;
+}
+.car.expanded #chassis {
+  cursor: zoom-out;
+}
+.cornerValues {
+  display: none;
+}
+.car.expanded {
+  max-width: 110vh;
+  margin: auto;
+  height: calc(100vh - 2 * var(--pad));
+  width: calc(100vw - 2 * var(--pad));
+}
+.car.expanded .cornerValues {
+  display: block;
+  margin-top: 0.6rem;
+}
+.cornerValues div {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.9rem;
+  color: var(--dim);
+  margin: 0.26rem 0;
+}
+.cornerValues b {
+  font: 0.9rem Mono;
+  color: var(--text);
+}
+.car.expanded #wheels {
+  inset: 2% 5%;
+  row-gap: 4%;
+}
+.car.expanded .wheel {
+  background: #101419;
+  border: 1px solid var(--line);
+  padding: 1rem;
+  border-radius: 8px;
+}
+.car.expanded .wheel .wheelAux {
+  display: block;
+}
+.car.expanded #carIdentity {
+  font-size: 1.15rem;
+}
+.car.expanded #energy {
+  grid-template-columns: 1fr 1fr;
+}
+.car.expanded #energy .carinfo {
+  flex-wrap: wrap;
+}
+@media (max-height: 720px) {
+  .car.expanded .wheel {
+    padding: 0.5rem;
+  }
+  .cornerValues div {
+    font-size: 0.8rem;
+    margin: 0.1rem 0;
+  }
+  .car.expanded #carIdentity {
+    font-size: 0.9rem;
+  }
+}
+#chassis {
   position: absolute;
-  height: 90%;
-  top: 5%;
+  height: 98%;
+  top: 1%;
   width: 42%;
   left: 29%;
   object-fit: contain;
   filter: drop-shadow(0 5px 6px #0009);
+}
+#chassis svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+#carIdentity {
+  display: flex;
+  justify-content: space-between;
+  margin: 0.75rem 1.25rem 0;
+  font-size: 0.85rem;
+  color: var(--dim);
+  font-weight: 600;
+}
+.wheel .wheelAux {
+  font: 0.77rem Mono;
+  margin-top: 0.22rem;
+  color: #a7b3c2;
+}
+#heard {
+  color: #a7b2c2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 30vw;
+  overflow: hidden;
+  font-size: 0.9rem;
+}
+.binding {
+  display: grid;
+  grid-template-columns: 1fr minmax(8rem, 1.2fr) 7.8rem;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0.9rem 0;
+}
+.binding select {
+  padding: 0.6rem;
+  background: var(--bg);
+  border-radius: 6px;
+}
+.binding > label,
+.binding > .primary {
+  margin: 0;
+}
+#buttonState,
+#options #neuralState {
+  color: var(--green);
+  font-size: 0.92rem;
+}
+#options #buttonState {
+  padding: 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #101419;
+}
+#openWheel,
+#scan {
+  color: var(--accent);
+  margin-bottom: 1rem;
+}
+#mapSource {
+  font-size: 0.65rem;
+  letter-spacing: 0.05em;
+}
+@media (max-width: 1200px) {
+  #mapSource {
+    display: none;
+  }
+}
+@media (max-height: 700px) {
+  .wheel .wheelAux {
+    display: none;
+  }
+  #carIdentity {
+    margin-top: 0.2rem;
+  }
 }
 #wheels {
   position: absolute;

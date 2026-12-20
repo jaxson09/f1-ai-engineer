@@ -41,8 +41,57 @@ partial class Pitwall {
             await Until("document.querySelectorAll('.row').length===21");
             await Until("document.getElementById('voiceName').options.length>=2");
             Console.WriteLine("Demo and voice list OK");
-            await JS("document.getElementById('sound').click();document.getElementById('settings').click()");
+            await Until("document.getElementById('device').options[0].textContent!=='Scanning…'||document.getElementById('buttonState').innerText.includes('unavailable')");
+            Console.WriteLine("Real device enumeration: "+await JS("document.getElementById('device').options.length-1"));
+            // Only inject the UI-level test inputs. No physical button press is assumed.
+            await JS("document.getElementById('settings').click(); document.getElementById('openWheel').click()");
+            string virtualId=Guid.NewGuid().ToString();
+            Send(new{kind="devices",devices=new[]{new{id=virtualId,name="Wheel input test",kind="Driving"}}});
+            await Until("document.getElementById('device').options.length===2");
+            await JS("document.getElementById('device').selectedIndex=1;document.getElementById('device').dispatchEvent(new Event('change'))");
+            await Task.Delay(250);
+            Send(new{kind="devices",devices=new[]{new{id=virtualId,name="Wheel input test",kind="Driving"}}});
+            Send(new{kind="wheelReady",id=virtualId,buttons=24,labels=new System.Collections.Generic.Dictionary<string,string>{{"5","Blue paddle"}}});
+            await Until("document.getElementById('radioButton').options.length===25");
+            await JS("document.getElementById('learngame').click()");
+            Send(new{kind="wheelPress",id=virtualId,button=6});
+            await Until("document.getElementById('gameButton').value==='6'");
+            await JS("document.getElementById('learnradio').click()");
+            Send(new{kind="wheelPress",id=virtualId,button=6});
+            await Until("document.getElementById('buttonState').textContent.includes('Already assigned')");
+            await JS("document.getElementById('learnradio').click()");
+            Send(new{kind="wheelPress",id=virtualId,button=18});
+            await Until("document.getElementById('radioButton').value==='18'");
+            await JS("document.getElementById('close').click()");
+            Console.WriteLine("Per-device button list, learning and radio conflict OK");
+            await JS("document.getElementById('sound').click()");
+            Send(new{kind="wheelPress",id=virtualId,button=6});
+            await Task.Delay(350);
+            await Until("document.getElementById('micState').textContent.includes('Standby')");
+            Send(new{kind="wheelPress",id=virtualId,button=18});
+            await Until("document.getElementById('reply').textContent.includes('58.4')",5500);
+            Console.WriteLine("Assigned wheel button opened the radio while reserved F1 button stayed silent");
+            await JS("document.getElementById('settings').click()");
             await Until("document.getElementById('modal').open");
+            if(Environment.GetEnvironmentVariable("PITWALL_TEST_VOICE")=="yes"){
+                if(!HasVoice){
+                    await JS("document.getElementById('neuralInstall').click()");
+                    await Task.Delay(1800);
+                    await Until("document.getElementById('neuralInstall').hidden||!document.getElementById('neuralInstall').disabled",240000);
+                }
+                if(!HasVoice)throw new Exception(await JS("document.getElementById('neuralState').textContent"));
+                string voice=await JS("document.getElementById('voiceName').value");
+                if(!voice.Contains("kokoro-26"))throw new Exception(voice);
+                var sample=await Generate("Okay. Gap to Le Claire, one point three seconds. Two tenths quicker last lap.",26,0);
+                File.WriteAllBytes(Path.Combine(Application.StartupPath,"voice.wav"),sample);
+                Console.WriteLine("Neural radio rendered "+sample.Length+" bytes");
+                await JS("const volumeControl=document.getElementById('volume');volumeControl.value=0;volumeControl.dispatchEvent(new Event('change'));document.getElementById('test').click()");
+                await Until("document.getElementById('micState').textContent.includes('Speaking')");
+                await Until("document.getElementById('micState').textContent.includes('Standby')",45000);
+                if((await JS("document.getElementById('neuralState').textContent")).Contains("Windows voice used"))
+                    throw new Exception("Neural output fell back to Windows speech");
+                Console.WriteLine("Neural voice playback completed at zero volume");
+            }
             if(Environment.GetEnvironmentVariable("PITWALL_TEST_AI")=="yes"){
                 if(!Installed)await JS("document.getElementById('install').click()");
                 await Task.Delay(1200); Console.WriteLine(await JS("document.getElementById('aiState').textContent")); await Until("document.getElementById('install').hidden||!document.getElementById('install').disabled",240000); if(!Installed)throw new Exception(await JS("document.getElementById('aiState').textContent"));

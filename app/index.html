@@ -37,6 +37,7 @@
       <section class="panel circuit">
         <div class="heading">
           <h2><i data-icon="map"></i>Track map</h2>
+          <span class="mini" id="mapSource"></span>
           <div id="legend"><span>S1</span><span>S2</span><span>S3</span></div>
           <button id="expand" title="Expand track map" data-icon="expand"></button>
         </div>
@@ -54,9 +55,11 @@
         <div class="heading">
           <h2><i data-icon="gauge"></i>Car status</h2>
           <div id="compound"></div>
+          <button id="expandCar" data-icon="expand" title="Expand car telemetry"></button>
         </div>
+        <div id="carIdentity"></div>
         <div class="vehicle">
-          <img src="car.svg" alt="Open-wheel car from above" />
+          <div id="chassis"></div>
           <div id="wheels"></div>
         </div>
         <div id="energy"></div>
@@ -70,6 +73,7 @@
           <button id="talk" title="Open microphone for one question (Space)" data-icon="mic"></button>
           <div>
             <div id="radioMeta"></div>
+            <div id="heard" hidden></div>
             <div id="reply" role="status"></div>
           </div>
         </div>
@@ -100,7 +104,7 @@
       <div id="options">
         <div class="tabs">
           <button data-tab="connect">Connection</button><button data-tab="voice">Radio & AI</button
-          ><button data-tab="appearance">Display</button>
+          ><button data-tab="bindings">Wheel</button><button data-tab="appearance">Display</button>
         </div>
         <section id="connect">
           <label
@@ -113,8 +117,8 @@
           <div id="network">
             <h3>F1 25 • Settings → Telemetry</h3>
             <p>
-              Turn UDP Telemetry on and Broadcast Mode off. Use UDP Format <b>2025</b> at 20 or 60 Hz. On the
-              gaming PC, set the destination to this computer’s LAN address. Use 127.0.0.1 for one PC.
+              Turn UDP Telemetry on and Broadcast Mode off. Use UDP Format <b>2025 or 2026</b> at 20 or 60 Hz.
+              On the gaming PC, set the destination to this computer’s LAN address. Use 127.0.0.1 for one PC.
             </p>
             <div id="ips"></div>
             <label>UDP port<input type="number" min="1024" max="65535" id="port" /></label>
@@ -135,7 +139,13 @@
           <div id="simulation">
             <h3>Simulated session</h3>
             <p>Illustrative values for exploring the panels. Changing circuit changes the layout only.</p>
-            <label>Track<select id="demoTrack"></select></label
+            <label
+              >Season<select id="demoYear">
+                <option value="2025">2025</option>
+                <option value="2026">2026 Season Pack</option>
+              </select></label
+            ><label>Drive as<select id="demoDriver"></select></label
+            ><label>Track<select id="demoTrack"></select></label
             ><label
               >Session<select id="demoType">
                 <option value="15">Race</option>
@@ -146,6 +156,8 @@
           </div>
         </section>
         <section id="voice" hidden>
+          <button class="primary" id="neuralInstall">Get neural voices · 166 MB</button>
+          <p id="neuralState">Optional offline British voices. Installation uses Sherpa-ONNX and Kokoro.</p>
           <label>Engineer voice<select id="voiceName"></select></label>
           <label>Speech rate<input type="range" id="rate" min="-5" max="5" /></label>
           <label>Volume<input type="range" id="volume" min="0" max="100" /></label>
@@ -156,11 +168,7 @@
             Uses the default Windows microphone on this PC. Say “Hey engineer”, pause for the listening
             indicator, then ask your question. Requires English Windows speech recognition.
           </p>
-          <label>Wheel radio button<select id="action"></select></label>
-          <p>
-            In F1 25, edit the wheel’s control scheme and bind the matching UDP Action to your button. Tap
-            once to ask one question. Space also works when Pitwall has focus.
-          </p>
+          <button id="openWheel">Configure wheel bindings →</button>
           <label>Automatic race calls<input type="checkbox" id="calls" /></label>
           <h3>Local AI • Qwen 2.5 1.5B</h3>
           <p>
@@ -170,6 +178,42 @@
           <label id="enableAI">Use local AI<input type="checkbox" id="ai" /></label>
           <button id="install" class="primary">Download model & runtime • 1.15 GB</button>
           <p id="aiState"></p>
+        </section>
+        <section id="bindings" hidden>
+          <h3>Connected wheel</h3>
+          <p>
+            Use this page on the PC with the wheel. DirectInput reads the hardware alongside F1 25. Each wheel
+            keeps its own buttons.
+          </p>
+          <label
+            >Device<select id="device">
+              <option value="">Scanning…</option>
+            </select></label
+          >
+          <button id="scan">Rescan devices</button>
+          <h3>Separate radio buttons</h3>
+          <p>
+            First identify the button you already use for F1 25’s radio. Then teach Pitwall a spare button.
+            Check the game’s preset for any other actions on that button.
+          </p>
+          <div class="binding">
+            <label for="gameButton">F1 radio · reserved</label
+            ><select id="gameButton"></select
+            ><button class="primary" id="learngame">Learn</button>
+          </div>
+          <div class="binding">
+            <label for="radioButton">Pitwall radio</label
+            ><select id="radioButton"></select
+            ><button class="primary" id="learnradio">Learn</button>
+          </div>
+          <p id="buttonState" role="status"></p>
+          <h3>Remote wheel</h3>
+          <label>Game UDP Action<select id="action"></select></label>
+          <p>
+            For a wheel on another PC, assign a spare button to the same UDP Action in F1 25. This takes
+            priority over direct input. Select Off to return to your direct binding. Tap once to ask a
+            question.
+          </p>
         </section>
         <section id="appearance" hidden>
           <label>Accent colour<input type="color" id="accent" /></label>

@@ -1,4 +1,5 @@
-import { circuit, code, colors, grid } from './telemetry.js'
+import { teamColor } from './teams.js'
+import { circuit, code, grid } from './telemetry.js'
 let zoom = 1,
   dx = 0,
   dy = 0,
@@ -48,7 +49,19 @@ export function prepare(canvas) {
 }
 export function draw(canvas, s, prefs) {
   const { ctx: g, w, h } = prepare(canvas)
-  const map = circuit(s.track)
+  const trace = s.trace?.xy
+  const map = trace ? { xy: trace } : circuit(s.track)
+  const indicator = document.getElementById('mapSource')
+  if (indicator)
+    indicator.textContent = trace
+      ? 'Game trace'
+      : s.demo
+        ? 'Circuit outline'
+        : s.trace
+          ? 'Mapping ' + Math.floor(s.trace.hits / 3.6) + '%'
+          : map
+            ? 'Circuit outline'
+            : ''
   if (!map) {
     g.fillStyle = '#abb2bf'
     g.font = '14px Inter'
@@ -61,12 +74,10 @@ export function draw(canvas, s, prefs) {
   }
   const unit = Math.max(0.78, Math.min(w / 620, h / 330, 1.65))
   const rad = ((Number(prefs.angle) + ([7, 39].includes(s.track) ? 90 : 0)) * Math.PI) / 180
-  let pts = map.xy.map(([x, y]) => [
-    x * Math.cos(rad) - y * Math.sin(rad),
-    x * Math.sin(rad) + y * Math.cos(rad),
-  ])
+  const rotate = ([x, y]) => [x * Math.cos(rad) - y * Math.sin(rad), x * Math.sin(rad) + y * Math.cos(rad)]
+  let pts = map.xy.map(rotate)
   pts.push(pts[0])
-  if (s.track >= 39 && s.track <= 41) pts.reverse()
+  if (!trace && s.track >= 39 && s.track <= 41) pts.reverse()
   const xs = pts.map((p) => p[0]),
     ys = pts.map((p) => p[1])
   const mx = Math.max(...xs),
@@ -74,12 +85,15 @@ export function draw(canvas, s, prefs) {
     lx = Math.min(...xs),
     ly = Math.min(...ys)
   const scale = Math.min((w - 95 * unit) / (mx - lx), (h - 57 * unit) / (my - ly)) * zoom
-  pts = pts.map(([x, y]) => [
+  const project = ([x, y]) => [
     w / 2 + dx + (x - (mx + lx) / 2) * scale,
     h / 2 + dy + (y - (my + ly) / 2) * scale,
-  ])
+  ]
+  pts = pts.map(project)
   let total = 0
-  const len = pts.map(([x, y], i) => (i ? (total += Math.hypot(pts[i - 1][0] - x, pts[i - 1][1] - y)) : 0))
+  const len = pts.map(([x, y], i) =>
+    i ? (total += trace ? 1 : Math.hypot(pts[i - 1][0] - x, pts[i - 1][1] - y)) : 0,
+  )
   const at = (t) => {
     const d = Math.max(0, Math.min(1, t)) * total
     const i = Math.max(
@@ -131,8 +145,11 @@ export function draw(canvas, s, prefs) {
       [4, 5, 6, 7].includes(c.result)
     )
       continue
-    const [px, py] = at((((c.distance % s.length) + s.length) % s.length) / s.length)
-    const color = you ? accent : colors[c.team] || '#bec5cd'
+    const [px, py] =
+      trace && Number.isFinite(c.x + c.z) && Date.now() - s.packets[0] < 600
+        ? project(rotate([c.x, c.z]))
+        : at((((c.distance % s.length) + s.length) % s.length) / s.length)
+    const color = you ? accent : teamColor(c)
     const label = you ? 'YOU' : prefs.markers === 'driver' ? code(c) : String(c.pos)
     const bw = (you ? 42 : label.length > 2 ? 32 : 21) * unit,
       bh = (you ? 24 : 21) * unit

@@ -36,10 +36,13 @@ const ids = [
   35,
   32,
 ]
+ids[42] = 33
 const maps = {}
 ids.forEach((idx, id) => {
   const { properties: p, geometry: g } = source[idx]
   const pts = g.coordinates.slice(0, -1)
+  // Keep the start line and put the remaining points into racing order.
+  if (id === 1 || id === 12) pts.push(...pts.splice(1).reverse())
   // The source starts at the old National pit straight. Use Hamilton Straight.
   if (id === 7) pts.unshift(...pts.splice(71))
   const [x, y] = pts[0]

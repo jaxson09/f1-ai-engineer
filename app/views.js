@@ -1,3 +1,5 @@
+import { chassis } from './car.js'
+import { isModern, teamColor } from './teams.js'
 import { icon } from './icons.js'
 import {
   weather,
@@ -7,7 +9,6 @@ import {
   lapTime,
   tyre,
   teams,
-  colors,
   sectors,
   code,
   circuit,
@@ -81,7 +82,18 @@ function renderSession(s, c) {
       (c.lap || '—') +
       (race(s) ? ' <span class="muted">/ ' + s.total + '</span>' : '') +
       '</b></div>' +
-      (race(s) ? '' : '<b>' + time(s.left) + '</b>') +
+      (race(s)
+        ? ''
+        : '<b>' +
+          time(s.left) +
+          '</b>' +
+          (c.invalid
+            ? '<span class="tag bad">Invalid</span>'
+            : c.pit
+              ? '<span class="tag">Pit</span>'
+              : c.current
+                ? '<span class="mono good optional">' + lapTime(c.current) + '</span>'
+                : '')) +
       '<div class="right flex ' +
       (c.flag === 1 && !s.safety && !s.paused ? 'good' : 'warn') +
       '">' +
@@ -119,7 +131,12 @@ function tower(s, p) {
                 : !race(s)
                   ? c.pos === 1
                     ? lapTime(c.best)
-                    : diff(c.best - field[0].best)
+                    : diff(
+                        c.best -
+                          (mode === 'Interval'
+                            ? field.find((r) => r.pos === c.pos - 1)?.best
+                            : field[0]?.best),
+                      )
                   : c.pos === 1
                     ? 'Leader'
                     : diff(mode === 'Interval' ? c.interval : c.gap)
@@ -133,7 +150,7 @@ function tower(s, p) {
             '</span><span class="driver" title="' +
             esc(c.name).replaceAll('"', '&quot;') +
             '"><i style="background:' +
-            (colors[c.team] || '#81878f') +
+            teamColor(c) +
             '"></i>' +
             (c.i === s.player ? 'YOU' : esc(p.names === 'long' ? c.name : code(c))) +
             '</span>' +
@@ -146,7 +163,28 @@ function tower(s, p) {
         .join(''),
   )
 }
+let carVersion = ''
 function dashboard(s, c, p) {
+  const key = JSON.stringify([c.team, c.number, c.compound, c.rules26, c.livery, c.custom])
+  if (carVersion !== key) {
+    $('chassis').innerHTML = chassis(c)
+    carVersion = key
+  }
+  const season = c.rules26 ?? isModern(c.team)
+  const name = (c.custom ? 'Custom' : teams[c.team]) || (c.team != null ? 'Team ' + c.team : 'Awaiting car')
+  html(
+    'carIdentity',
+    '<span style="color:' +
+      teamColor(c) +
+      '">' +
+      name +
+      (c.number ? ' &nbsp;#' + c.number : '') +
+      '</span><span>' +
+      (c.team != null ? (season ? '2026' : '2025') + ' · ' : '') +
+      (p.surface ? 'Surface' : 'Inner') +
+      ' °C</span>',
+  )
+
   const read = (title, value) =>
     '<div class="readout">' + small(title) + '<strong>' + value + '</strong></div>'
   html(
@@ -158,12 +196,18 @@ function dashboard(s, c, p) {
       read('RPM', c.rpm?.toLocaleString('en-US') || '—') +
       div +
       read(
-        'DRS',
-        '<span class="' +
-          (c.drs ? 'good' : c.drsAllowed ? 'warn' : 'muted') +
-          '">' +
-          (c.drs ? 'ON' : c.drsAllowed ? 'RDY' : c.drs === 0 ? 'OFF' : '—') +
-          '</span>',
+        c.rules26 ? 'Aero' : 'DRS',
+        c.rules26
+          ? '<span class="' +
+              (c.aero ? 'good' : c.aeroAvailable ? 'warn' : 'muted') +
+              '">' +
+              (c.aero ? 'STR' : 'COR') +
+              '</span>'
+          : '<span class="' +
+              (c.drs ? 'good' : c.drsAllowed ? 'warn' : 'muted') +
+              '">' +
+              (c.drs ? 'ON' : c.drsAllowed ? 'RDY' : c.drs === 0 ? 'OFF' : '—') +
+              '</span>',
       ) +
       '<i class="divider pedalDivide"></i><div class="pedals">' +
       small('Throttle') +
@@ -193,6 +237,20 @@ function dashboard(s, c, p) {
           temp(heat) +
           '</strong>' +
           bar(wear, color) +
+          '<div class="wheelAux">' +
+          fmt(c.psi?.[i], 1, ' psi') +
+          '</div>' +
+          '<section class="cornerValues">' +
+          [
+            ['Inner', temp(c.inner?.[i])],
+            ['Surface', temp(c.surface?.[i])],
+            ['Brake', temp(c.brakes?.[i])],
+            ['Wear', fmt(wear, 1, '%')],
+            ['Blisters', fmt(c.blisters?.[i], 0, '%')],
+          ]
+            .map(([key, value]) => '<div>' + key + '<b>' + value + '</b></div>')
+            .join('') +
+          '</section>' +
           '</div>'
         )
       })
@@ -223,6 +281,12 @@ function dashboard(s, c, p) {
     ) + energy('zap', 'ERS battery', fmt(c.ers, 0, '%'), c.ers, 'var(--green)'),
   )
   const stats = sectors(c)
+  const isCurrent = (i) =>
+    !race(s) && ((i === 0 && c.sector > 1 && c.sector1 > 0) || (i === 1 && c.sector > 2 && c.sector2 > 0))
+  if (!race(s) && c.sector) {
+    if (c.sector > 1 && c.sector1) stats[0].last = c.sector1
+    if (c.sector > 2 && c.sector2) stats[1].last = c.sector2
+  }
   html(
     'splits',
     '<div class="flex">Last lap <span class="mono" style="color:white">' +
@@ -233,7 +297,9 @@ function dashboard(s, c, p) {
       stats
         .map(
           ({ last, best }, i) =>
-            '<div title="Last completed lap • best ' +
+            '<div title="' +
+            (isCurrent(i) ? 'Current split' : 'Last completed lap') +
+            ' • best ' +
             fmt(best / 1000, 3) +
             '">' +
             bar(
@@ -246,7 +312,7 @@ function dashboard(s, c, p) {
                     ? 'var(--green)'
                     : '#fac556',
             ) +
-            small('S' + (i + 1)) +
+            small('S' + (i + 1) + (isCurrent(i) ? ' · live' : '')) +
             '<b>' +
             fmt(last / 1000, 3) +
             '</b></div>',
@@ -343,7 +409,7 @@ export function details(page, s, p, samples) {
       'circle-dot',
       'Tyres & brakes',
       table(
-        ['Wheel', 'Inner', 'Surface', 'Wear', 'PSI', 'Brake'],
+        ['Wheel', 'Inner', 'Surface', 'Wear', 'PSI', 'Brake', 'Blister'],
         ['FL', 'FR', 'RL', 'RR'].map((x, i) => [
           x,
           temp(c.inner?.[i]),
@@ -351,6 +417,7 @@ export function details(page, s, p, samples) {
           fmt(c.wear?.[i], 1, '%'),
           fmt(c.psi?.[i], 1),
           temp(c.brakes?.[i]),
+          fmt(c.blisters?.[i], 0, '%'),
         ]),
       ),
     )
@@ -366,6 +433,14 @@ export function details(page, s, p, samples) {
           ['Steering', fmt(c.steer * 100, 0, '%')],
           ['Front brake bias', fmt(c.bias, 0, '%')],
           ['Speed trap', speed(c.trap, p) + ' ' + p.units],
+          ['ERS used', fmt(c.deployed / 1000000, 2, ' MJ')],
+          ['ERS recovered', fmt(c.harvested / 1000000, 2, ' MJ')],
+          ...(c.rules26
+            ? [
+                ['Active aero', c.aero ? 'Straight' : 'Corner'],
+                ['Overtake', c.overtake ? 'Active' : c.overtakeAvailable ? 'Available' : 'Unavailable'],
+              ]
+            : []),
         ],
       ),
     )
@@ -402,7 +477,7 @@ export function details(page, s, p, samples) {
         '<p>' +
           strategy(s) +
           '</p><p style="margin-top:.65rem">' +
-          (race(s) ? closing(s) : qualifying(s)) +
+          esc(race(s) ? closing(s) : qualifying(s)) +
           '</p>',
         true,
       ) +
